@@ -1,0 +1,15 @@
+[Unit]
+Description=Cooling-loop flow monitor
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pi
+WorkingDirectory=/home/pi/flowmon
+ExecStart=/usr/bin/python3 /home/pi/flowmon/flowmon.py -c /home/pi/flowmon/config.ini
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

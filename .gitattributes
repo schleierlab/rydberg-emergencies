@@ -1,0 +1,2 @@
+# Files run on the Raspberry Pi need LF line endings
+* text=auto eol=lf

@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cooling flow monitor</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
+    --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,0.10);
+    --s-in: #257de0; --s-out: #f47230;
+    --good: #0aac23; --warning: #fbb315; --critical: #dc3c3d; --muted: #8a8a8a;
+    --on-status: #ffffff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
+      --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
+      --s-in: #338ced; --s-out: #e76624;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
+    --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
+    --s-in: #338ced; --s-out: #e76624;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink);
+         font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 20px 16px 48px; }
+  h1 { font-size: 20px; margin: 0 0 14px; font-weight: 600; }
+  h2 { font-size: 14px; margin: 0 0 10px; font-weight: 600; color: var(--ink-2);
+       text-transform: uppercase; letter-spacing: .04em; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+          padding: 16px; margin-bottom: 14px; }
+  #banner { display: flex; align-items: center; gap: 12px; border-radius: 10px; padding: 14px 16px;
+            margin-bottom: 14px; color: var(--on-status); font-weight: 600; font-size: 18px; }
+  #banner .icon { width: 28px; height: 28px; flex: none; }
+  #banner small { display: block; font-weight: 400; font-size: 14px; opacity: .92; }
+  #banner.ok { background: var(--good); }
+  #banner.warning { background: var(--warning); color: #0b0b0b; }
+  #banner.alarm { background: var(--critical); }
+  #banner.snoozed, #banner.unknown { background: var(--muted); }
+  .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 14px; }
+  .tile { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+  .tile .label { color: var(--ink-2); font-size: 13px; display: flex; align-items: center; gap: 6px; }
+  .tile .value { font-size: 32px; font-weight: 600; margin-top: 2px; }
+  .tile .unit { font-size: 15px; font-weight: 400; color: var(--ink-2); }
+  .tile .sub { font-size: 13px; color: var(--ink-2); }
+  .sw { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+  ul.problems { margin: 0; padding-left: 18px; }
+  ul.problems li { margin: 4px 0; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .seg button { border: 0; background: transparent; color: var(--ink); padding: 5px 12px; font: inherit; cursor: pointer; }
+  .seg button + button { border-left: 1px solid var(--border); }
+  .seg button.on { background: var(--ink); color: var(--surface); }
+  .legend { display: flex; gap: 16px; font-size: 13px; color: var(--ink-2); }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  #chart { position: relative; margin-top: 10px; }
+  #chart svg { display: block; width: 100%; height: 280px; }
+  #tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--border);
+         border-radius: 8px; padding: 6px 10px; font-size: 13px; box-shadow: 0 4px 14px rgba(0,0,0,.12);
+         white-space: nowrap; display: none; }
+  #tip b { font-weight: 600; }
+  .axis text { fill: var(--ink-2); font-size: 11px; font-variant-numeric: tabular-nums; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--grid); }
+  th { color: var(--ink-2); font-weight: 500; }
+  details summary { cursor: pointer; color: var(--ink-2); font-size: 13px; margin-top: 10px; }
+  .events { list-style: none; margin: 0; padding: 0; font-size: 13px; max-height: 260px; overflow-y: auto; }
+  .events li { padding: 5px 0; border-bottom: 1px solid var(--grid); display: flex; gap: 10px; }
+  .events time { color: var(--ink-2); flex: none; font-variant-numeric: tabular-nums; }
+  .tag { font-size: 11px; padding: 1px 6px; border-radius: 4px; border: 1px solid var(--border); color: var(--ink-2); flex: none; }
+  .snooze-ctl { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .snooze-ctl button, .snooze-ctl input { font: inherit; padding: 5px 10px; border-radius: 8px;
+         border: 1px solid var(--border); background: var(--surface); color: var(--ink); }
+  .snooze-ctl button { cursor: pointer; }
+  .muted { color: var(--ink-2); font-size: 13px; }
+  @media (max-width: 640px) {
+    .tiles { grid-template-columns: 1fr 1fr; }
+    .tiles .tile:last-child { grid-column: span 2; }
+    .tile .value { font-size: 26px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="title">Cooling flow monitor</h1>
+
+  <div id="banner" class="unknown" role="status" aria-live="polite">
+    <svg class="icon" id="banner-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+         stroke-linecap="round" stroke-linejoin="round"></svg>
+    <div><span id="banner-text">Connecting…</span><small id="banner-sub"></small></div>
+  </div>
+
+  <div class="tiles">
+    <div class="tile"><div class="label"><span class="sw" style="background:var(--s-in)"></span><span id="in-name">Inlet</span></div>
+      <div class="value"><span id="in-val">—</span> <span class="unit">L/min</span></div></div>
+    <div class="tile"><div class="label"><span class="sw" style="background:var(--s-out)"></span><span id="out-name">Outlet</span></div>
+      <div class="value"><span id="out-val">—</span> <span class="unit">L/min</span></div></div>
+    <div class="tile"><div class="label">Difference (in − out)</div>
+      <div class="value"><span id="diff-val">—</span> <span class="unit">L/min</span></div>
+      <div class="sub" id="diff-sub"></div></div>
+  </div>
+
+  <div class="card" id="problems-card" hidden>
+    <h2>Problems</h2>
+    <ul class="problems" id="problems"></ul>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <h2 style="margin:0">Flow history</h2>
+      <div class="seg" id="range">
+        <button data-h="1">1 h</button><button data-h="6" class="on">6 h</button><button data-h="24">24 h</button>
+      </div>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <div class="legend">
+        <span><span class="sw" style="background:var(--s-in)"></span><span id="lg-in">Inlet</span></span>
+        <span><span class="sw" style="background:var(--s-out)"></span><span id="lg-out">Outlet</span></span>
+        <span><svg width="18" height="10"><line x1="0" y1="5" x2="18" y2="5" stroke="var(--critical)" stroke-width="1.5" stroke-dasharray="4 3"/></svg>Minimum flow</span>
+      </div>
+    </div>
+    <div id="chart"><svg id="svg" role="img" aria-label="Inlet and outlet flow over time"></svg><div id="tip"></div></div>
+    <details><summary>Show as table</summary><div id="table" style="max-height:300px;overflow-y:auto;margin-top:8px"></div></details>
+  </div>
+
+  <div class="card" id="snooze-card">
+    <h2>Snooze alerts</h2>
+    <p class="muted" style="margin:0 0 10px">For planned maintenance. Everyone on the alert list is emailed when alerts are snoozed.</p>
+    <div class="snooze-ctl">
+      <button data-m="60">1 hour</button><button data-m="240">4 hours</button><button data-m="1440">24 hours</button>
+      <button data-m="0" id="unsnooze" hidden>Resume alerts now</button>
+      <input id="pin" type="password" placeholder="PIN" size="6" hidden>
+      <span class="muted" id="snooze-msg"></span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Events</h2>
+    <ul class="events" id="events"></ul>
+  </div>
+
+  <p class="muted" id="footer"></p>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const ICONS = {
+  ok: '<path d="M20 6 9 17l-5-5"/>',
+  warning: '<path d="M12 3 2 21h20L12 3z"/><path d="M12 10v4"/><path d="M12 17.5v.01"/>',
+  alarm: '<circle cx="12" cy="12" r="10"/><path d="M12 7v6"/><path d="M12 16.5v.01"/>',
+  snoozed: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M3 3l18 18"/>',
+  unknown: '<circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><path d="M12 17v.01"/>',
+};
+const fmt = (q, d=2) => q == null ? '—' : q.toFixed(d);
+const fmtT = t => new Date(t*1000).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit', second:'2-digit'});
+const fmtDT = t => new Date(t*1000).toLocaleString([], {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'});
+const dur = s => s < 120 ? `${Math.round(s)} s` : s < 7200 ? `${Math.round(s/60)} min` : `${(s/3600).toFixed(1)} h`;
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+let hours = 6, hist = null, status = null;
+
+async function getJSON(url, opts) {
+  const r = await fetch(url, opts);
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+
+function renderStatus(s) {
+  status = s;
+  document.title = `${s.status === 'ok' ? '✓' : '⚠'} ${s.name} flow`;
+  $('title').textContent = `${s.name} — cooling flow`;
+  for (const [id, v] of [['in-name', s.inlet_name], ['lg-in', s.inlet_name], ['out-name', s.outlet_name], ['lg-out', s.outlet_name]])
+    $(id).textContent = v;
+
+  const st = s.status;
+  const b = $('banner'); b.className = st;
+  $('banner-icon').innerHTML = ICONS[st] || ICONS.unknown;
+  const texts = {ok: 'Flow normal', warning: 'Problem detected — confirming', alarm: 'ALARM — alerts sent', snoozed: 'Alerts snoozed'};
+  $('banner-text').textContent = texts[st] || st;
+  let sub = '';
+  if (st === 'warning') sub = `Alert goes out if it persists ${s.thresholds.alert_delay_s} s`;
+  if (st === 'alarm' && s.alarm_since) sub = `Since ${fmtDT(s.alarm_since)} (${dur(s.now - s.alarm_since)})`;
+  if (st === 'snoozed') sub = `Until ${fmtDT(s.snooze_until)} · by ${s.snooze_by}` + (s.problems.length ? ' · problems present!' : '');
+  $('banner-sub').textContent = sub;
+
+  $('in-val').textContent = fmt(s.inlet_lpm);
+  $('out-val').textContent = fmt(s.outlet_lpm);
+  if (s.inlet_lpm != null) {
+    const d = s.inlet_lpm - s.outlet_lpm;
+    $('diff-val').textContent = (d >= 0 ? '+' : '−') + Math.abs(d).toFixed(2);
+    $('diff-sub').textContent = `tolerance ±${s.tolerance_lpm.toFixed(2)}` +
+      (s.outlet_lpm > 0 ? ` · ratio out/in ${(s.outlet_lpm / Math.max(s.inlet_lpm, 1e-9)).toFixed(3)}` : '');
+  } else { $('diff-val').textContent = '—'; $('diff-sub').textContent = ''; }
+
+  $('problems-card').hidden = !s.problems.length;
+  $('problems').innerHTML = s.problems.map(p =>
+    `<li>${esc(p.message)} <span class="muted">— for ${dur(s.now - p.since)}${p.alerted ? ', alerted' : ''}</span></li>`).join('');
+
+  $('snooze-card').hidden = !s.snooze_enabled;
+  $('pin').hidden = !s.snooze_pin_required;
+  $('unsnooze').hidden = !s.snooze_until;
+
+  $('events').innerHTML = s.events.map(e =>
+    `<li><time>${fmtDT(e.t)}</time><span class="tag">${esc(e.kind)}</span><span>${esc(e.text)}</span></li>`).join('')
+    || '<li class="muted">No events yet</li>';
+
+  const age = s.last_data_age_s;
+  $('footer').textContent = `Last data from Arduino: ${age == null ? 'never' : dur(age) + ' ago'} · serial: ${s.link_info} · ` +
+    `min flow ${s.thresholds.min_flow_lpm} L/min · mismatch tolerance max(${s.thresholds.mismatch_abs_lpm} L/min, ` +
+    `${Math.round(s.thresholds.mismatch_rel*100)}%) · ${s.thresholds.averaging_s} s averaging · monitor up ${dur(s.uptime_s)}`;
+}
+
+/* ---------- chart ---------- */
+function niceMax(v) {
+  if (v <= 0) return 1;
+  const p = Math.pow(10, Math.floor(Math.log10(v))), n = v / p;
+  return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * p;
+}
+
+function drawChart() {
+  const svg = $('svg'), W = svg.clientWidth || 600, H = 280;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const m = {l: 40, r: 12, t: 10, b: 26}, pw = W - m.l - m.r, ph = H - m.t - m.b;
+  const now = Date.now() / 1000, t0 = now - hours * 3600;
+  const h = hist || {t: [], inlet: [], outlet: [], min_flow_lpm: 0};
+  const ymax = niceMax(Math.max(h.min_flow_lpm * 1.5, ...h.inlet, ...h.outlet, 0.5) * 1.1);
+  const x = t => m.l + (t - t0) / (now - t0) * pw, y = v => m.t + ph - v / ymax * ph;
+
+  let g = '<g class="axis">';
+  for (let i = 0; i <= 4; i++) {
+    const v = ymax * i / 4, yy = y(v);
+    g += `<line x1="${m.l}" x2="${W - m.r}" y1="${yy}" y2="${yy}" stroke="${i ? 'var(--grid)' : 'var(--axis)'}"/>`;
+    g += `<text x="${m.l - 6}" y="${yy + 4}" text-anchor="end">${+v.toFixed(2)}</text>`;
+  }
+  const step = hours <= 1 ? 600 : hours <= 6 ? 3600 : 4 * 3600;
+  for (let t = Math.ceil(t0 / step) * step; t <= now; t += step)
+    g += `<text x="${x(t)}" y="${H - 8}" text-anchor="middle">${new Date(t*1000).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})}</text>`;
+  g += `<text x="${m.l - 6}" y="${m.t - 0}" text-anchor="end" dy="-1" style="display:none">L/min</text></g>`;
+
+  const path = arr => {
+    let d = '', prev = null;
+    h.t.forEach((t, i) => {
+      if (t < t0) return;
+      const gap = prev != null && t - prev > 35;
+      d += `${d === '' || gap ? 'M' : 'L'}${x(t).toFixed(1)},${y(arr[i]).toFixed(1)}`;
+      prev = t;
+    });
+    return d;
+  };
+  const yMin = y(h.min_flow_lpm);
+  g += `<line x1="${m.l}" x2="${W - m.r}" y1="${yMin}" y2="${yMin}" stroke="var(--critical)" stroke-width="1.5" stroke-dasharray="4 3"/>`;
+  g += `<path d="${path(h.inlet)}" fill="none" stroke="var(--s-in)" stroke-width="2" stroke-linejoin="round"/>`;
+  g += `<path d="${path(h.outlet)}" fill="none" stroke="var(--s-out)" stroke-width="2" stroke-linejoin="round"/>`;
+  g += `<g id="cross" style="display:none"><line id="cx" y1="${m.t}" y2="${m.t + ph}" stroke="var(--axis)"/>` +
+       `<circle id="ci" r="4" fill="var(--s-in)" stroke="var(--surface)" stroke-width="2"/>` +
+       `<circle id="co" r="4" fill="var(--s-out)" stroke="var(--surface)" stroke-width="2"/></g>`;
+  g += `<rect x="${m.l}" y="${m.t}" width="${pw}" height="${ph}" fill="transparent" id="hit"/>`;
+  if (!h.t.length) g += `<text x="${m.l + pw/2}" y="${m.t + ph/3}" text-anchor="middle" fill="var(--ink-2)" font-size="13">No data yet</text>`;
+  svg.innerHTML = g;
+
+  const hit = $('hit'), tip = $('tip'), cross = $('cross');
+  hit.addEventListener('mousemove', ev => {
+    if (!h.t.length) return;
+    const r = svg.getBoundingClientRect(), px = (ev.clientX - r.left) * W / r.width;
+    const tt = t0 + (px - m.l) / pw * (now - t0);
+    let best = 0, bd = Infinity;
+    h.t.forEach((t, i) => { const d = Math.abs(t - tt); if (d < bd) { bd = d; best = i; } });
+    if (h.t[best] < t0) return;
+    const X = x(h.t[best]);
+    cross.style.display = '';
+    $('cx').setAttribute('x1', X); $('cx').setAttribute('x2', X);
+    $('ci').setAttribute('cx', X); $('ci').setAttribute('cy', y(h.inlet[best]));
+    $('co').setAttribute('cx', X); $('co').setAttribute('cy', y(h.outlet[best]));
+    tip.innerHTML = `${fmtT(h.t[best])}<br><span class="sw" style="background:var(--s-in)"></span> ${esc(status?.inlet_name || 'Inlet')} <b>${fmt(h.inlet[best])}</b> L/min` +
+      `<br><span class="sw" style="background:var(--s-out)"></span> ${esc(status?.outlet_name || 'Outlet')} <b>${fmt(h.outlet[best])}</b> L/min`;
+    tip.style.display = 'block';
+    const sx = X * r.width / W;
+    tip.style.left = Math.min(sx + 12, r.width - tip.offsetWidth - 4) + 'px';
+    tip.style.top = '8px';
+  });
+  hit.addEventListener('mouseleave', () => { tip.style.display = 'none'; cross.style.display = 'none'; });
+
+  // table view (most recent first, last 60 points)
+  const rows = h.t.map((t, i) => [t, h.inlet[i], h.outlet[i]]).filter(r => r[0] >= t0).slice(-60).reverse();
+  $('table').innerHTML = `<table><thead><tr><th>Time</th><th>${esc(status?.inlet_name || 'Inlet')} (L/min)</th>` +
+    `<th>${esc(status?.outlet_name || 'Outlet')} (L/min)</th><th>Diff</th></tr></thead><tbody>` +
+    rows.map(r => `<tr><td>${fmtT(r[0])}</td><td>${fmt(r[1])}</td><td>${fmt(r[2])}</td><td>${(r[1]-r[2]).toFixed(2)}</td></tr>`).join('') +
+    '</tbody></table>';
+}
+
+/* ---------- polling & controls ---------- */
+async function pollStatus() {
+  try { renderStatus(await getJSON('api/status')); }
+  catch (e) {
+    $('banner').className = 'alarm'; $('banner-icon').innerHTML = ICONS.alarm;
+    $('banner-text').textContent = 'Cannot reach the monitor'; $('banner-sub').textContent = 'The Pi or the flowmon service may be down';
+  }
+}
+async function pollHistory() {
+  try { hist = await getJSON(`api/history?hours=${hours}`); drawChart(); } catch (e) {}
+}
+$('range').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  hours = +b.dataset.h;
+  for (const x of $('range').children) x.classList.toggle('on', x === b);
+  pollHistory();
+});
+document.querySelector('.snooze-ctl').addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const minutes = +b.dataset.m;
+  if (minutes > 0 && !confirm(`Snooze all alerts for ${b.textContent}? Everyone on the alert list will be notified.`)) return;
+  try {
+    await getJSON('api/snooze', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                                 body: JSON.stringify({minutes, pin: $('pin').value})});
+    $('snooze-msg').textContent = minutes ? 'Snoozed.' : 'Alerts resumed.';
+    pollStatus();
+  } catch (err) { $('snooze-msg').textContent = 'Failed: ' + err.message; }
+});
+window.addEventListener('resize', () => hist && drawChart());
+
+pollStatus(); pollHistory();
+setInterval(pollStatus, 2000);
+setInterval(pollHistory, 15000);
+</script>
+</body>
+</html>
