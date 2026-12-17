@@ -116,7 +116,7 @@
     <div class="row">
       <h2 style="margin:0">Flow history</h2>
       <div class="seg" id="range">
-        <button data-h="1">1 h</button><button data-h="6" class="on">6 h</button><button data-h="24">24 h</button>
+        <button data-h="1" class="on">1 h</button><button data-h="6">6 h</button><button data-h="24">24 h</button>
       </div>
     </div>
     <div class="row" style="margin-top:8px">
@@ -164,7 +164,7 @@ const fmtDT = t => new Date(t*1000).toLocaleString([], {month:'short', day:'nume
 const dur = s => s < 120 ? `${Math.round(s)} s` : s < 7200 ? `${Math.round(s/60)} min` : `${(s/3600).toFixed(1)} h`;
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
-let hours = 6, hist = null, status = null;
+let hours = 1, hist = null, status = null;
 
 async function getJSON(url, opts) {
   const r = await fetch(url, opts);
